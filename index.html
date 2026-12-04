@@ -7589,6 +7589,40 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   "revisar": false
  },
  {
+  "id": "cacao",
+  "nombre": "Cacao en polvo sin azúcar",
+  "alias": [
+   "cacao",
+   "cocoa",
+   "cacao amargo"
+  ],
+  "cat": "Grasas, salsas y aderezos",
+  "tipo": "verificado",
+  "fuente": "USDA FoodData Central, SR Legacy #169593 (Cocoa, dry powder, unsweetened)",
+  "por100": {
+   "kcal": 228.0,
+   "p": 19.6,
+   "c": 57.9,
+   "g": 13.7
+  },
+  "pct": {
+   "p": 18,
+   "c": 53,
+   "g": 29
+  },
+  "porciones": [
+   {
+    "n": "1 cucharada",
+    "g": 5.0
+   },
+   {
+    "n": "1 cucharadita",
+    "g": 2.0
+   }
+  ],
+  "revisar": true
+ },
+ {
   "id": "pastel_choclo",
   "nombre": "Pastel de choclo",
   "alias": [
@@ -13448,6 +13482,62 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     "g": 3.0
    }
   ]
+ },
+ {
+  "id": "jurel_ensalada",
+  "nombre": "Jurel con ensalada",
+  "alias": [
+   "jurel con lechuga",
+   "ensalada de jurel"
+  ],
+  "cat": "Platos caseros",
+  "tipo": "estimado",
+  "fuente": "Receta típica calculada con ingredientes del USDA",
+  "por100": {
+   "kcal": 92.0,
+   "p": 10.28,
+   "c": 2.37,
+   "g": 4.5
+  },
+  "pct": {
+   "p": 45,
+   "c": 10,
+   "g": 45
+  },
+  "porciones": [
+   {
+    "n": "1 plato",
+    "g": 285
+   }
+  ],
+  "revisar": false,
+  "receta": [
+   {
+    "id": "jurel",
+    "nombre": "Jurel en conserva",
+    "g": 120.0
+   },
+   {
+    "id": "lechuga",
+    "nombre": "Lechuga",
+    "g": 60.0
+   },
+   {
+    "id": "tomate",
+    "nombre": "Tomate",
+    "g": 80.0
+   },
+   {
+    "id": "cebolla",
+    "nombre": "Cebolla",
+    "g": 20.0
+   },
+   {
+    "id": "aceite",
+    "nombre": "Aceite vegetal",
+    "g": 5.0
+   }
+  ]
  }
 ];</script>
 <script>/* Buscador de alimentos: tolera tildes, mayúsculas y errores de tipeo; no repite resultados;
@@ -13589,7 +13679,9 @@ const {
   Info,
   Pencil,
   Tag,
-  Replace
+  Replace,
+  Target,
+  Dumbbell
 } = LucideReact;
 const B = window.Buscador;
 const BASE = window.ALIMENTOS;
@@ -13660,12 +13752,53 @@ const TAMANOS = [{
   n: "Grande",
   k: 1.4
 }];
-// Meta de ejemplo para recomposición; la app real la calcula con tus datos (que quedan solo en tu celular).
-const META = {
-  kcal: 2400,
-  p: 140,
-  agua: 2000
+// Metas: la proteína manda. Las calorías quedan en 0 (sin meta) hasta que tú las fijes.
+const META0 = {
+  kcal: 0,
+  p: 110,
+  agua: 2000,
+  sellosBaes: 2
 };
+// Límites de la Ley 20.606 (etapa final, desde 27-jun-2019), por 100 g o 100 ml.
+const LIM = {
+  solido: {
+    kcal: 275,
+    na: 400,
+    az: 10,
+    sat: 4
+  },
+  liquido: {
+    kcal: 70,
+    na: 100,
+    az: 5,
+    sat: 3
+  }
+};
+let MAX_SELLOS = 2;
+const hayNum = x => x !== null && x !== undefined && x !== "" && !isNaN(+x);
+function sellosDe(f) {
+  const s = f && f.sel;
+  if (!s || ![s.az, s.na, s.sat].every(hayNum)) return null;
+  const L = s.liq ? LIM.liquido : LIM.solido,
+    v = f.por100,
+    out = [];
+  if (v.kcal > L.kcal) out.push("calorías");
+  if (+s.az > L.az) out.push("azúcares");
+  if (+s.na > L.na) out.push("sodio");
+  if (+s.sat > L.sat) out.push("grasas saturadas");
+  return out;
+}
+function SellosBaes({
+  f
+}) {
+  const L = sellosDe(f);
+  if (!L) return null;
+  const ok = L.length <= MAX_SELLOS;
+  return /*#__PURE__*/React.createElement("span", {
+    title: L.length ? "Alto en " + L.join(", ") : "Sin sellos",
+    className: `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${ok ? "bg-[var(--ok-bg)] text-[var(--ok)]" : "bg-[var(--est-bg)] text-[var(--prot)]"}`
+  }, L.length ? `${L.length} sello${L.length > 1 ? "s" : ""}` : "sin sellos", " \xB7 ", ok ? "BAES ✓" : "no pasa BAES");
+}
 const r0 = x => Math.round(x);
 const ahora = () => new Date().toTimeString().slice(0, 5);
 const comidaDeHora = h => h < "11:00" ? "desayuno" : h < "16:00" ? "almuerzo" : h < "19:00" ? "snacks" : "cena";
@@ -13753,7 +13886,10 @@ function leerEtiqueta(t) {
     kcal: valor(/energ[ií]a/i),
     p: valor(/prote[ií]nas?/i),
     g: valor(/grasas?(\s+totales)?/i, /saturad|trans|mono|poli/i),
-    c: valor(/hidratos de carbono|carbohidratos/i, /az[uú]car/i)
+    c: valor(/hidratos de carbono|carbohidratos/i, /az[uú]car/i),
+    az: valor(/az[uú]cares?/i),
+    na: valor(/sodio/i),
+    sat: valor(/grasas?\s+saturadas?/i)
   };
   const pm = t.match(/porci[oó]n[^\n]*?\(?([^()\n/]*?)\s*\/?\s*(\d+(?:[.,]\d+)?)\s*(g|ml)\b/i);
   if (pm) {
@@ -14004,9 +14140,11 @@ function Detalle({
   }, /*#__PURE__*/React.createElement("div", {
     className: "font-display text-lg font-bold leading-tight"
   }, f.nombre), /*#__PURE__*/React.createElement("div", {
-    className: "mt-1"
+    className: "mt-1 flex flex-wrap gap-1"
   }, /*#__PURE__*/React.createElement(Sello, {
     tipo: f.tipo
+  }), /*#__PURE__*/React.createElement(SellosBaes, {
+    f: f
   }))), onVolver && /*#__PURE__*/React.createElement("button", {
     className: "text-sm text-[var(--accent)] font-semibold shrink-0",
     onClick: onVolver
@@ -14592,6 +14730,10 @@ function Etiqueta({
     p: vacio(pv.p),
     c: vacio(pv.c),
     g: vacio(pv.g),
+    az: vacio(pv.az),
+    na: vacio(pv.na),
+    sat: vacio(pv.sat),
+    liq: false,
     porN: previo?.porN || "1 porción",
     porG: previo?.porG || ""
   });
@@ -14615,6 +14757,12 @@ function Etiqueta({
     c: +v.c || 0,
     g: +v.g || 0
   };
+  const sel = [v.az, v.na, v.sat].every(hayNum) ? {
+    az: +v.az,
+    na: +v.na,
+    sat: +v.sat,
+    liq: v.liq
+  } : undefined;
   return /*#__PURE__*/React.createElement(Hoja, {
     titulo: "Producto desde su etiqueta",
     onClose: onClose
@@ -14659,6 +14807,29 @@ function Etiqueta({
     value: v[k],
     onChange: e => set(k, e.target.value)
   })))), /*#__PURE__*/React.createElement("div", {
+    className: "lbl !mb-0"
+  }, "Para los sellos y la BAES (opcional)"), /*#__PURE__*/React.createElement("div", {
+    className: "grid grid-cols-3 gap-2"
+  }, [["az", "Azúcares g"], ["na", "Sodio mg"], ["sat", "Saturadas g"]].map(([k, n]) => /*#__PURE__*/React.createElement("label", {
+    key: k,
+    className: "block"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px] text-[var(--muted)]"
+  }, n), /*#__PURE__*/React.createElement("input", {
+    id: `et-${k}`,
+    type: "number",
+    inputMode: "decimal",
+    className: "campo",
+    value: v[k],
+    onChange: e => set(k, e.target.value)
+  })))), /*#__PURE__*/React.createElement("label", {
+    className: "flex items-center gap-2 text-sm"
+  }, /*#__PURE__*/React.createElement("input", {
+    id: "et-liq",
+    type: "checkbox",
+    checked: v.liq,
+    onChange: e => set("liq", e.target.checked)
+  }), " Es l\xEDquido (la etiqueta dice \xABpor 100 ml\xBB)"), /*#__PURE__*/React.createElement("div", {
     className: "grid grid-cols-[1fr_6rem] gap-2"
   }, /*#__PURE__*/React.createElement("label", {
     className: "block"
@@ -14683,6 +14854,13 @@ function Etiqueta({
   })))), listo && /*#__PURE__*/React.createElement("div", {
     className: "rounded-2xl bg-[var(--bg)] p-4 mt-4"
   }, /*#__PURE__*/React.createElement("div", {
+    className: "mb-2"
+  }, /*#__PURE__*/React.createElement(SellosBaes, {
+    f: {
+      por100: m,
+      sel
+    }
+  })), /*#__PURE__*/React.createElement("div", {
     className: "text-sm text-[var(--muted)] mb-2"
   }, "Por porci\xF3n (", v.porG, " g): ", /*#__PURE__*/React.createElement("b", {
     className: "text-[var(--fg)] tabular-nums"
@@ -14705,6 +14883,7 @@ function Etiqueta({
       tipo: "etiqueta",
       fuente: "Etiqueta que agregaste tú",
       por100: m,
+      sel,
       pct: B.pct(m.p, m.c, m.g),
       porciones: [{
         n: v.porN || "1 porción",
@@ -14733,6 +14912,13 @@ function offAFicha(p) {
     c: numOFF(n.carbohydrates_100g),
     g: numOFF(n.fat_100g)
   };
+  const na = numOFF(n.sodium_100g),
+    extra = {
+      az: numOFF(n.sugars_100g),
+      na: na === null ? null : Math.round(na * 1000),
+      sat: numOFF(n["saturated-fat_100g"])
+    };
+  const sel = [extra.az, extra.na, extra.sat].every(x => x !== null) ? extra : undefined;
   const marca = (p.brands || "").split(",")[0].trim();
   let nombre = (p.product_name_es || p.product_name || "").trim();
   if (marca && nombre && !B.norm(nombre).includes(B.norm(marca))) nombre += " " + marca;
@@ -14741,7 +14927,10 @@ function offAFicha(p) {
   return {
     completo,
     codigo: p.code,
-    valores: v,
+    valores: {
+      ...v,
+      ...extra
+    },
     nombre,
     porN: p.serving_size || "1 porción",
     porG: sq && sq > 0 ? sq : "",
@@ -14754,6 +14943,7 @@ function offAFicha(p) {
       tipo: "etiqueta",
       fuente: `Open Food Facts, código ${p.code} (datos subidos desde la etiqueta; revísalos contra tu envase)`,
       por100: v,
+      sel,
       pct: B.pct(v.p, v.c, v.g),
       revisar: false,
       porciones: [...(sq && sq > 0 ? [{
@@ -14937,6 +15127,7 @@ function Semana({
   semana,
   noEnc,
   mios,
+  metaP,
   onClose
 }) {
   const todos = semana.flatMap(d => d.items);
@@ -14949,11 +15140,11 @@ function Semana({
       t
     };
   });
-  const conProt = dias.filter(d => d.items.length && d.t.p >= META.p).length,
+  const conProt = dias.filter(d => d.items.length && d.t.p >= metaP).length,
     conReg = dias.filter(d => d.items.length).length;
   const texto = `REVISIÓN SEMANAL COMIDAS (${semana[0].f} a ${semana[semana.length - 1].f})\nNo encontrados: ${noEnc.join(", ") || "ninguno"}\nEstimados usados: ${Object.entries(est).map(([n, c]) => `${n} (${c})`).join(", ") || "ninguno"}\nMis productos: ${mios.map(f => `${f.nombre} [${f.por100.kcal}/${f.por100.p}/${f.por100.c}/${f.por100.g} por 100 g]`).join(", ") || "ninguno"}\n` + dias.map(d => `${d.f}: ${d.items.length ? `${r0(d.t.kcal)} kcal, ${r0(d.t.p)} g proteína, agua ${d.agua} ml — ${d.items.map(e => `${e.hora} ${e.nombre} ${r0(e.g)} g`).join(" | ")}` : "sin registro"}`).join("\n");
   const [ok, setOk] = useState(false);
-  const PASOS = ["Copia tu semana y pégamela: reviso contigo, no tienes que calcular nada.", "Revisa la lista de «no encontrados»: los que se repiten los agregamos a la base con su valor.", "Mira tus estimados más usados: si comes algo seguido, vale la pena afinar su receta una vez.", "Cuenta cuántos días llegaste a tu proteína. Para recomposición es el número que más importa.", "Fíjate si las calorías rondaron la meta (±10 %). Un día alto o bajo no importa; la tendencia sí.", "Anota qué te costó registrar y por qué. De ahí salen las mejoras de la app.", "Decide qué quitar: alimentos que nunca usas solo estorban en la búsqueda."];
+  const PASOS = ["Copia tu semana y pégamela: reviso contigo, no tienes que calcular nada.", "Revisa la lista de «no encontrados»: los que se repiten los agregamos a la base con su valor.", "Mira tus estimados más usados: si comes algo seguido, vale la pena afinar su receta una vez.", "Cuenta cuántos días llegaste a tu proteína. Es el número que más importa para cuidar tu músculo.", "Si fijaste meta de calorías, fíjate si la rondaste (±10 %). Un día alto o bajo no importa; la tendencia sí.", "Anota qué te costó registrar y por qué. De ahí salen las mejoras de la app.", "Decide qué quitar: alimentos que nunca usas solo estorban en la búsqueda."];
   return /*#__PURE__*/React.createElement(Hoja, {
     titulo: "Revisi\xF3n semanal",
     onClose: onClose
@@ -15022,6 +15213,147 @@ function Semana({
   }), " ", ok ? "Copiado" : "Copiar mi semana para Claude"));
 }
 
+/* ───────── metas ───────── */
+function Metas({
+  metas,
+  onGuardar,
+  onClose
+}) {
+  const [p, setP] = useState(metas.p),
+    [k, setK] = useState(metas.kcal || ""),
+    [sb, setSb] = useState(metas.sellosBaes);
+  return /*#__PURE__*/React.createElement(Hoja, {
+    titulo: "Mis metas",
+    onClose: onClose
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "space-y-4"
+  }, /*#__PURE__*/React.createElement("label", {
+    className: "block"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "lbl"
+  }, "Prote\xEDna diaria (g)"), /*#__PURE__*/React.createElement("input", {
+    id: "meta-p",
+    type: "number",
+    inputMode: "numeric",
+    className: "campo",
+    value: p,
+    onChange: e => setP(e.target.value)
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px] text-[var(--muted)]"
+  }, "Es tu prioridad: protege el m\xFAsculo y te deja satisfecho.")), /*#__PURE__*/React.createElement("label", {
+    className: "block"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "lbl"
+  }, "Calor\xEDas diarias (d\xE9jalo vac\xEDo si a\xFAn no la tienes)"), /*#__PURE__*/React.createElement("input", {
+    id: "meta-kcal",
+    type: "number",
+    inputMode: "numeric",
+    className: "campo",
+    value: k,
+    onChange: e => setK(e.target.value),
+    placeholder: "Sin meta"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px] text-[var(--muted)]"
+  }, "Lo ideal es fijarla con un nutricionista.")), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "lbl"
+  }, "Sellos permitidos por la BAES"), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
+  }, [2, 3].map(n => /*#__PURE__*/React.createElement("button", {
+    key: n,
+    className: `chip ${sb === n ? "chip-on" : ""}`,
+    onClick: () => setSb(n)
+  }, "Hasta ", n))), /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px] text-[var(--muted)]"
+  }, "Revisa la regla vigente en Junaeb: las fuentes no coinciden."))), /*#__PURE__*/React.createElement("button", {
+    className: "btn-main w-full mt-5",
+    onClick: () => {
+      onGuardar({
+        p: Math.max(1, +p || META0.p),
+        kcal: +k > 0 ? +k : 0,
+        sellosBaes: sb
+      });
+      onClose();
+    }
+  }, /*#__PURE__*/React.createElement(Check, {
+    size: 18
+  }), " Guardar metas"));
+}
+
+/* ───────── alta proteína ───────── */
+function AltaProteina({
+  db,
+  todos,
+  onElegir,
+  onClose
+}) {
+  const [orden, setOrden] = useState("kcal"),
+    [soloBaes, setSoloBaes] = useState(false);
+  const lista = useMemo(() => todos.filter(f => f.por100 && f.por100.kcal > 0 && f.porciones && f.porciones[0]).map(f => {
+    // la porción habitual más grande (sin «100 g»): así el huevo se muestra como 2 unidades
+    const ps = f.porciones.filter(x => x.n !== "100 g"),
+      por = (ps.length ? ps : f.porciones).reduce((a, x) => x.g > a.g ? x : a);
+    const g = por.g,
+      pp = f.por100.p * g / 100;
+    return {
+      f,
+      por,
+      pp,
+      kp: f.por100.kcal * g / 100,
+      r: f.por100.p / f.por100.kcal * 100
+    };
+  }).filter(x => x.pp >= 10 && (!soloBaes || (sellosDe(x.f) || []).length <= MAX_SELLOS)).sort((a, b) => orden === "kcal" ? b.r - a.r : b.pp - a.pp).slice(0, 80), [todos, orden, soloBaes]);
+  return /*#__PURE__*/React.createElement(Hoja, {
+    titulo: "Alta prote\xEDna",
+    onClose: onClose
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-sm text-[var(--muted)]"
+  }, "Alimentos y platos con al menos 10 g de prote\xEDna por porci\xF3n. \xABPor cada 100 kcal\xBB muestra cu\xE1les te acercan a la meta sin sumar muchas calor\xEDas."), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2 flex-wrap mt-3"
+  }, /*#__PURE__*/React.createElement("button", {
+    className: `chip ${orden === "kcal" ? "chip-on" : ""}`,
+    onClick: () => setOrden("kcal")
+  }, "Por cada 100 kcal"), /*#__PURE__*/React.createElement("button", {
+    className: `chip ${orden === "porcion" ? "chip-on" : ""}`,
+    onClick: () => setOrden("porcion")
+  }, "Por porci\xF3n"), /*#__PURE__*/React.createElement("button", {
+    className: `chip ${soloBaes ? "chip-on" : ""}`,
+    onClick: () => setSoloBaes(!soloBaes)
+  }, "Sin problemas con la BAES")), /*#__PURE__*/React.createElement("ul", {
+    className: "mt-3 divide-y divide-[var(--line)]"
+  }, lista.map(({
+    f,
+    por,
+    pp,
+    kp,
+    r
+  }) => /*#__PURE__*/React.createElement("li", {
+    key: f.id
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "w-full flex items-center gap-3 py-3 text-left",
+    onClick: () => onElegir(f)
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex-1 min-w-0"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "font-semibold truncate"
+  }, f.nombre), /*#__PURE__*/React.createElement("div", {
+    className: "text-[12px] text-[var(--muted)] truncate tabular-nums"
+  }, por.n, " \xB7 ", /*#__PURE__*/React.createElement("b", {
+    className: "text-[var(--prot)]"
+  }, r0(pp), " g prot."), " \xB7 ", r0(kp), " kcal"), /*#__PURE__*/React.createElement("div", {
+    className: "mt-1"
+  }, /*#__PURE__*/React.createElement(SellosBaes, {
+    f: f
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "text-right shrink-0"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "font-display font-bold tabular-nums text-[var(--prot)]"
+  }, String(Math.round(r * 10) / 10).replace(".", ","), " g"), /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px] text-[var(--muted)]"
+  }, "por 100 kcal")))))), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] text-[var(--muted)] mt-3"
+  }, "Los sellos solo se calculan en productos envasados con su etiqueta (escaneados o agregados por ti). Los alimentos naturales, como huevos, pollo o verduras, no llevan sellos."));
+}
+
 /* ───────── dashboard ───────── */
 function Dashboard() {
   const INICIAL = MODO_APP ? {
@@ -15058,6 +15390,12 @@ function Dashboard() {
     document.addEventListener("visibilitychange", f);
     return () => document.removeEventListener("visibilitychange", f);
   }, []);
+  const metas = {
+    ...META0,
+    ...(estado.metas || {})
+  };
+  MAX_SELLOS = metas.sellosBaes;
+  const todosAl = useMemo(() => [...BASE, ...estado.mios], [estado.mios]);
   const db = useMemo(() => {
     const todos = [...BASE, ...estado.mios];
     return {
@@ -15082,7 +15420,7 @@ function Dashboard() {
       }
     }));
   };
-  const metaAgua = MODO_APP ? AGUA_PLAN.meta() : META.agua;
+  const metaAgua = MODO_APP ? AGUA_PLAN.meta() : META0.agua;
   const comidas = Object.fromEntries(COMIDAS.map(c => [c.id, items.filter(e => e.comida === c.id).sort((a, b) => a.hora.localeCompare(b.hora))]));
   const tot = B.sumar(items.map(e => e.m));
   const cambiarDia = fn => setEstado(s => ({
@@ -15127,7 +15465,8 @@ function Dashboard() {
       agua: aguaDe(f)
     };
   });
-  const quedan = META.kcal - tot.kcal;
+  const faltaP = metas.p - tot.p,
+    quedan = metas.kcal - tot.kcal;
   return /*#__PURE__*/React.createElement("div", {
     className: "max-w-xl mx-auto pb-16"
   }, /*#__PURE__*/React.createElement("header", {
@@ -15166,24 +15505,30 @@ function Dashboard() {
     className: "flex items-end justify-between gap-3"
   }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-1.5 text-[var(--muted)] text-xs font-semibold uppercase tracking-[.12em]"
-  }, /*#__PURE__*/React.createElement(Flame, {
-    size: 14
-  }), " Calor\xEDas"), /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement(Beef, {
+    size: 14,
+    className: "text-[var(--prot)]"
+  }), " Prote\xEDna"), /*#__PURE__*/React.createElement("div", {
     className: "font-display text-3xl font-bold tabular-nums whitespace-nowrap"
-  }, r0(tot.kcal).toLocaleString("es-CL"), " ", /*#__PURE__*/React.createElement("span", {
+  }, r0(tot.p), " ", /*#__PURE__*/React.createElement("span", {
     className: "text-base font-semibold text-[var(--muted)]"
-  }, "/ ", META.kcal.toLocaleString("es-CL")))), /*#__PURE__*/React.createElement("div", {
+  }, "/ ", metas.p, " g"))), /*#__PURE__*/React.createElement("div", {
     className: "text-right text-sm tabular-nums"
   }, /*#__PURE__*/React.createElement("div", {
     className: "font-semibold"
-  }, quedan >= 0 ? `Te quedan ${r0(quedan).toLocaleString("es-CL")}` : `${r0(-quedan).toLocaleString("es-CL")} sobre la meta`), /*#__PURE__*/React.createElement("div", {
-    className: "text-[12px] text-[var(--muted)]"
-  }, "meta de ejemplo \xB7 recomposici\xF3n"))), /*#__PURE__*/React.createElement("div", {
+  }, faltaP > 0 ? `Te faltan ${r0(faltaP)} g` : "¡Meta cumplida!"), /*#__PURE__*/React.createElement("button", {
+    className: "text-[12px] text-[var(--accent)] font-semibold inline-flex items-center gap-1",
+    onClick: () => setHoja({
+      tipo: "metas"
+    })
+  }, /*#__PURE__*/React.createElement(Target, {
+    size: 12
+  }), " Mis metas"))), /*#__PURE__*/React.createElement("div", {
     className: "mt-3"
   }, /*#__PURE__*/React.createElement(Barra, {
-    valor: tot.kcal,
-    meta: META.kcal,
-    color: "var(--kcal)",
+    valor: tot.p,
+    meta: metas.p,
+    color: "var(--prot)",
     alto: "h-3"
   })), /*#__PURE__*/React.createElement("div", {
     className: "mt-4 grid grid-cols-3 gap-3 text-sm"
@@ -15193,16 +15538,18 @@ function Dashboard() {
     className: "flex justify-between tabular-nums"
   }, /*#__PURE__*/React.createElement("span", {
     className: "flex items-center gap-1 font-semibold"
-  }, /*#__PURE__*/React.createElement(Beef, {
+  }, /*#__PURE__*/React.createElement(Flame, {
     size: 14,
-    className: "text-[var(--prot)]"
-  }), " Prote\xEDna"), /*#__PURE__*/React.createElement("span", null, r0(tot.p), "/", META.p, " g")), /*#__PURE__*/React.createElement("div", {
+    className: "text-[var(--kcal)]"
+  }), " Calor\xEDas"), /*#__PURE__*/React.createElement("span", null, r0(tot.kcal).toLocaleString("es-CL"), metas.kcal ? `/${metas.kcal.toLocaleString("es-CL")}` : "")), metas.kcal ? /*#__PURE__*/React.createElement("div", {
     className: "mt-1.5"
   }, /*#__PURE__*/React.createElement(Barra, {
-    valor: tot.p,
-    meta: META.p,
-    color: "var(--prot)"
-  }))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    valor: tot.kcal,
+    meta: metas.kcal,
+    color: "var(--kcal)"
+  })) : /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px] text-[var(--muted)] mt-1"
+  }, "sin meta")), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     className: "flex justify-between tabular-nums text-[var(--muted)]"
   }, /*#__PURE__*/React.createElement("span", null, "Carbos"), /*#__PURE__*/React.createElement("span", null, r0(tot.c), " g"))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     className: "flex justify-between tabular-nums text-[var(--muted)]"
@@ -15226,7 +15573,14 @@ function Dashboard() {
     })
   }, /*#__PURE__*/React.createElement(Search, {
     size: 22
-  }), /*#__PURE__*/React.createElement("span", null, "B\xFAsqueda", /*#__PURE__*/React.createElement("br", null), /*#__PURE__*/React.createElement("small", null, "r\xE1pida")))), hayEjemplos && /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("span", null, "B\xFAsqueda", /*#__PURE__*/React.createElement("br", null), /*#__PURE__*/React.createElement("small", null, "r\xE1pida")))), /*#__PURE__*/React.createElement("button", {
+    className: "btn-sec w-full justify-center mt-3",
+    onClick: () => setHoja({
+      tipo: "alta"
+    })
+  }, /*#__PURE__*/React.createElement(Dumbbell, {
+    size: 16
+  }), " Alta prote\xEDna: qu\xE9 comer para llegar a tu meta"), hayEjemplos && /*#__PURE__*/React.createElement("div", {
     className: "mt-4 flex items-center justify-between gap-3 rounded-2xl bg-[var(--est-bg)] px-4 py-3 text-sm"
   }, /*#__PURE__*/React.createElement("span", {
     className: "flex items-center gap-2"
@@ -15354,10 +15708,26 @@ function Dashboard() {
       previo,
       comida: hoja.comida
     })
+  }), hoja?.tipo === "metas" && /*#__PURE__*/React.createElement(Metas, {
+    metas: metas,
+    onGuardar: m => setEstado(s => ({
+      ...s,
+      metas: m
+    })),
+    onClose: () => setHoja(null)
+  }), hoja?.tipo === "alta" && /*#__PURE__*/React.createElement(AltaProteina, {
+    db: db,
+    todos: todosAl,
+    onClose: () => setHoja(null),
+    onElegir: f => setHoja({
+      tipo: "buscar",
+      sel: f
+    })
   }), hoja?.tipo === "semana" && /*#__PURE__*/React.createElement(Semana, {
     semana: semana,
     noEnc: estado.noEnc,
     mios: estado.mios,
+    metaP: metas.p,
     onClose: () => setHoja(null)
   }));
 }
